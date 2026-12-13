@@ -72,6 +72,29 @@
 - 读 conf 的 `updateRepo=owner/repo`，请求 GitHub `releases/latest`，比对 versionName。
 - 有新版：提示「发现新版本 vX」，按钮变「去下载」；点它只用 `ACTION_VIEW` 打开 release 页，**不自动下载安装**。
 
+## 已知限制与兼容性
+
+**实测环境**（下表之外均为推断，未逐版验证）：
+
+| 项 | 值 |
+| --- | --- |
+| MT 管理器 | 2.26.12（versionCode 26120347） |
+| 系统 | Android 12（Redmi Note 9 / M2007J22C） |
+| 框架 | LSPosed 2.2.1(7912) + Zygisk Next 1.5.2，Magisk root |
+| 验收 | `scripts/accept.sh` 24 项全绿（14 + 10） |
+
+**没验证过的地方**：
+
+- 其它 MT 版本：靠 `DexScan` 指纹找门类 + 四层阈值放宽 + 多候选试挂兜底，逻辑上适配，但没有逐版实测；换版本后建议先看日志 `gate scan level` / `hooks=` / `selfcheck`。
+- 其它机型的 OEM 系统：状态栏、抽屉位置不同，`scripts/` 里的坐标是这台机器的，脚本需按你的机型调坐标。
+- 非 root 环境：卸载 / 冻结功能走 `su`，没有 root 就用不了（VIP 与列表注入本身不需要 root，只要 LSPosed）。
+
+**边界**：
+
+- 只改内存里的返回值，不碰 MT 的 `base.apk`、不碰 `libmtprotect.so`、不改任何文件校验；关掉模块即恢复原状。
+- 模块自身不联网；只有你点「设置 → 检查更新」那一刻才请求一次 GitHub API。
+- 插件页的「原版」按钮会临时放行注入 20 秒，让 MT 走真实服务器；超时自动恢复。
+- 仓库暂时没有 Release 时，检查更新会明确提示「仓库还没有发布 Release（404）」。
 ## 配置（`/sdcard/MT2/mtvip.conf`，键值行）
 
     injectList=off      # 不注入「已安装应用」页，用 MT 原生列表（门值在该页自动回原生）
