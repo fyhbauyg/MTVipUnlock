@@ -113,7 +113,29 @@
 - **页面**：按文本判定，不认类名。
 - **列表**：`APP_LIST_ACTIVE` 期间门返回原生值，换版本同样成立。
 
-## 验收（verify_all.sh，14 项）
+## 验收项说明（`scripts/verify_all.sh`，14 项）
+
+每项都写清「断言什么」和「失败先看哪里」。跑法：`bash scripts/accept.sh`（含 features_test 共 24 项）。
+
+| # | 检查 | 断言 | 失败先看 |
+| --- | --- | --- | --- |
+| 0a | dex 扫描 | 日志有 `dex classes scanned` | MT 没启动 / `DexScan` 拿不到 apk 路径 |
+| 0b | 门类候选 | 日志有 `gate candidate` | 阈值太严，看 `gate scan level` 到第几层 |
+| 0c | 门方法挂载 | `VIP hooks installed: 11` | 数字变小=新版方法数变了，看 `hooks=` 那行 |
+| 0d | 列表旁路 | 日志有 `app-list guard installed` | 缓存读取类没匹配上，列表会走 VIP 分支 |
+| 0e | 资源守卫 | 日志有 `resources guard installed` | 缺了会导致「用户信息」崩（`String resource ID #0xffffffff`） |
+| 1 | 文件浏览器 | 首页出现 `文件夹: N`，且 `文件` > 0 | `文件: 0` 说明 VIP 态把缓存写坏；启动自愈应清掉 `<files>/data` |
+| 2a | 抽屉 | 点左上角能打开侧栏 | 坐标随机型变，脚本里是这台机器的 |
+| 2b | VIP 横幅 | 不出现「开通会员」 | 门方法没生效，回看 0b/0c |
+| 2c | 账号 | 显示 `love00179310` | String 门没挂上（返回账号的那个） |
+| 3a | 进程稳定 | 打开「用户信息」前后 pid 不变 | pid 变了=崩溃重启，看 `logcat -b crash` |
+| 3b | 会员类型 | 显示「永久会员」 | 资源守卫缺失或 String 门返回异常 |
+| 3c | 注册时间 | 显示「注册时间」 | 同上，通常是资源 id 为 -1 的崩溃前兆 |
+| 4 | 已安装应用 | 注入列表行数 > 5（页面含 `YG 列表`） | 行数 0 看注入判定（文本特征）或 `injectList=off` 是否被写上 |
+| 5 | 崩溃 | crash buffer 里 FATAL 计数为 0 | 有 FATAL 就看 `diagnose.sh` 抓的最近 12 行日志 |
+
+> 坐标、包名、机型相关的地方集中在脚本开头（`Z=`、`PKG=`、抽屉坐标 `75 145` / `60 110`），换机先改这几处。
+## 验收输出示例
 
     [0] 模块注入 / xposed_init / 资源守卫
     [1] 文件浏览器（文件夹/文件计数）
