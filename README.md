@@ -23,7 +23,7 @@
         fresh_machine_test.sh      pm clear 后从零走一遍（模拟新机器）
         diagnose.sh               一键诊断：设备/模块/MT 版本、门类日志、自证、崩溃计数、配置
         archive/                   历史一次性探针脚本（dex/注入调试期产物，仅存档）
-      docs/                        EVIDENCE.md / SOLUTION.md / 截图
+      docs/                        EVIDENCE.md（含版本时间线）/ SOLUTION.md / DEX-NOTES.md / 截图
       CHANGELOG.md                 版本线
 
 ## 安装（手机端）
