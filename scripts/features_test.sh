@@ -7,10 +7,12 @@ ADB=/c/WINDOWS/platform-tools/adb.exe
 S="su -c"
 Z="${Z:-/c/Users/congge/Documents/dsh/z.xml}"
 PKG=bin.mt.plus
+# 会抢焦点的其它应用（带悬浮球的写作工具）先停掉，否则抓到的不是 MT 的界面
+OTHER=com.congge.musewrite
 PASS=0; FAIL=0
 ok(){ echo "  [PASS] $1"; PASS=$((PASS+1)); }
 bad(){ echo "  [FAIL] $1"; FAIL=$((FAIL+1)); }
-d(){ $ADB shell "uiautomator dump /data/local/tmp/z.xml >/dev/null 2>&1; cat /data/local/tmp/z.xml" > "$Z" 2>/dev/null; }
+d(){ $ADB shell "$S 'am force-stop $OTHER'" >/dev/null 2>&1; $ADB shell "uiautomator dump /data/local/tmp/z.xml >/dev/null 2>&1; cat /data/local/tmp/z.xml" > "$Z" 2>/dev/null; }
 t(){ tr '<' '\n' < "$Z" | grep -o 'text="[^"]\{1,\}"' | sed 's/text="//;s/"$//'; }
 bep(){ tr '<' '\n' < "$Z" | grep -F "text=\"$1\"" | tail -1 | grep -o 'bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | grep -o '[0-9]*' | tr '\n' ' '; }
 tap(){ [ -z "$1" ] && return 1; set -- $1; $ADB shell "$S 'input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 ))'" >/dev/null 2>&1; }
@@ -71,8 +73,13 @@ $ADB shell "$S 'am force-stop $PKG'"; sleep 2
 $ADB shell "am start -n $PKG/.MainLightIcon" >/dev/null 2>&1; sleep 12
 ensure_drawer || true
 P=$(bep '插件管理'); tap "$P"; sleep 9; d
-SB=$(bep '设置'); tap "$SB"; sleep 3; d
-[ -n "$(bep '检查更新')" ] && ok "「检查更新」按钮可见" || bad "找不到「检查更新」按钮"
+UPD=""
+for i in 1 2 3; do
+  SB=$(bep '设置'); tap "$SB"; sleep 3; d
+  UPD=$(bep '检查更新')
+  [ -n "$UPD" ] && break
+done
+[ -n "$UPD" ] && ok "「检查更新」按钮可见" || bad "找不到「检查更新」按钮"
 
 echo
 echo "RESULT: pass=$PASS fail=$FAIL"

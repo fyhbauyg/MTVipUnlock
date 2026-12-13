@@ -26,6 +26,16 @@
       docs/                        EVIDENCE.md / SOLUTION.md / 截图
       CHANGELOG.md                 版本线
 
+## 安装（手机端）
+
+1. 装 LSPosed（Zygisk 版）并重启；
+2. 安装 `MTVipUnlock-x.y.z.apk`；
+3. LSPosed 管理器 → 模块 → 勾选「MT 管理器」（作用域只选 `bin.mt.plus`，**不要**勾系统框架）；
+4. 强制停止 MT 再打开（或重启手机）。
+
+装好后：侧栏头像显示「永久会员」+ 注册时间；「已安装应用」页变成自建列表；「插件管理」变成插件中心。
+回滚：LSPosed 里取消勾选 → 重启，或见文末命令。
+
 ## 构建 / 部署 / 验收
 
     bash module/build.sh        # 产物 module/MTVipUnlock-v1.0.apk

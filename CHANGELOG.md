@@ -1,6 +1,12 @@
 # MT VIP Unlock 变更记录
 
-## 1.21.0（当前）
+## 1.22.0（当前）
+
+- 插件页的事件（检查更新结果、日志导出）改为同时写入 /sdcard/MT2/mtvip.log，前缀 plugin:，不再只进 Xposed 日志——手机上直接就能看到更新检查的成败原因。
+- 仓库还没有 Release 时给出人话提示「仓库还没有发布 Release（404），发版后再试」，不再是裸异常；实测日志：plugin: update check(fyhbauyg/MTVipUnlock) -> 仓库还没有发布 Release（404），发版后再试。
+- 版本号 1.22.0 / versionCode 320。
+
+## 1.21.0
 
 - 检查更新的默认仓库改为 `fyhbauyg/MTVipUnlock`（公开仓库已建立并推送源码/脚本/文档），不再需要手动写 updateRepo 才能用。
 - 仓库地址：https://github.com/fyhbauyg/MTVipUnlock

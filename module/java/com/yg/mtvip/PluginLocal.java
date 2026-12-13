@@ -406,13 +406,12 @@ public final class PluginLocal {
                                 msg = "已是最新 " + cur;
                                 url = "";
                             }
+                        } catch (java.io.FileNotFoundException fnf) {
+                            msg = "仓库还没有发布 Release（404），发版后再试";
                         } catch (Throwable t) {
                             msg = "检查失败: " + t;
                         }
-                        try {
-                            de.robv.android.xposed.XposedBridge.log("MTVIP: update check(" + repo.trim() + ") -> " + msg);
-                        } catch (Throwable ignored) {
-                        }
+                        flog("update check(" + repo.trim() + ") -> " + msg);
                         final String fm = msg;
                         final String fu = url;
                         act.runOnUiThread(new Runnable() {
@@ -500,7 +499,7 @@ public final class PluginLocal {
                     msg = "导出失败: " + t;
                 }
                 Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
-                try { de.robv.android.xposed.XposedBridge.log("MTVIP: log export -> " + msg); } catch (Throwable ignored) { }
+                flog("log export -> " + msg);
             }
         });
         logBtn.setOnLongClickListener(new View.OnLongClickListener() {
@@ -789,6 +788,21 @@ public final class PluginLocal {
     }
 
     /** 用 PackageManager 解析 APK 文件本身的包名/版本/名称（不需要 root） */
+    /** 写一条到 /sdcard/MT2/mtvip.log（与模块主日志同一文件，前缀区分来源） */
+    private static void flog(String s) {
+        try {
+            de.robv.android.xposed.XposedBridge.log("MTVIP: " + s);
+        } catch (Throwable ignored) {
+        }
+        try {
+            java.io.FileWriter w = new java.io.FileWriter("/sdcard/MT2/mtvip.log", true);
+            w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS").format(new java.util.Date())
+                    + " [" + android.os.Process.myPid() + "] plugin: " + s + "\n");
+            w.close();
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static String pick(String body, String a, String b) {
         int i = body.indexOf(a);
         if (i < 0) return "";

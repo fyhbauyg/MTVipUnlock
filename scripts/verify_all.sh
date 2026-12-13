@@ -18,6 +18,7 @@ $ADB shell "$S 'settings put system accelerometer_rotation 0; settings put syste
 sleep 1
 
 fresh_app() {
+  $ADB shell "$S 'am force-stop com.congge.musewrite'" >/dev/null 2>&1
   $ADB shell "$S 'am force-stop bin.mt.plus'" >/dev/null 2>&1
   sleep 2
   $ADB shell "monkey -p bin.mt.plus -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"

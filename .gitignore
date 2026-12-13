@@ -1,13 +1,5 @@
-<<<<<<< HEAD
 build/
 *.apk
 *.idsig
 *.dex
 tools/
-=======
-build/
-*.apk
-*.idsig
-*.dex
-tools/
->>>>>>> origin/main
