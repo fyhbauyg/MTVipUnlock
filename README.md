@@ -1,0 +1,96 @@
+# mtvip —— MT 管理器 VIP 解锁模块（LSPosed）
+
+面向 `bin.mt.plus` 2.26.12（26120347）的 LSPosed 模块：解锁会员 + 把「已安装应用」「插件管理」两个页面换成自建实现，全部逻辑在模块内完成，不依赖电脑、不需要 python/adb 常驻。
+
+当前版本 **1.16.0**（versionCode 260，包名 `com.yg.mtvip`）。
+
+## 目录
+
+    mtvip/
+      module/                      模块源码与构建
+        AndroidManifest.xml        legacy xposed 元数据（xposedminversion=93）
+        java/com/yg/mtvip/
+          MTVipModule.java         入口：门类 hook、页面注入、日志、自愈
+          DexScan.java             dex 解析（string_ids/type_ids/class_defs）找门类
+          YgList.java              注入的「已安装应用」页
+          PluginLocal.java         注入的「插件管理」页（本地插件中心）
+        meta/assets/xposed_init    指向 com.yg.mtvip.MTVipModule
+        build.sh                   aapt2 → javac → d8 → zip → zipalign → apksigner（set -e）
+      scripts/
+        deploy.sh                  安装 + lspctl enable/scope + 重启
+        verify_all.sh              14 项验收（模块注入/文件列表/VIP/账号/用户信息/注入列表/崩溃）
+        features_test.sh           10 项功能抽查（日志导出/CSV 列/分类分组/列表三按钮/检查更新）
+        fresh_machine_test.sh      pm clear 后从零走一遍（模拟新机器）
+        diagnose.sh               一键诊断：设备/模块/MT 版本、门类日志、自证、崩溃计数、配置
+        archive/                   历史一次性探针脚本（dex/注入调试期产物，仅存档）
+      docs/                        EVIDENCE.md / SOLUTION.md / 截图
+      CHANGELOG.md                 版本线
+
+## 构建 / 部署 / 验收
+
+    bash module/build.sh        # 产物 module/MTVipUnlock-v1.0.apk
+    bash scripts/deploy.sh      # 部署 + 重启（会重启手机）
+    bash scripts/verify_all.sh  # 只验收，不动系统
+
+## 功能
+
+### 1. VIP
+- 门类 11 个 native 方法改写：`6×()Z → true`、`3×()J → 4102444800000`（2100-01-01）、`2×()String → "love00179310" / "VIP"`，`()V` 不动。
+- 资源守卫：`Resources.getString/getText(int)` 入参 -1 返回 `"VIP"`，修掉「用户信息」的 `Resources$NotFoundException: String resource ID #0xffffffff` 崩溃。
+- 启动自愈：清掉 VIP 态下被写坏的 `<files>/data`，避免下次启动文件列表 0/0。
+
+### 2. 已安装应用页（自建列表）
+- 按**页面内容**判定（同时出现「已安装应用」+「用户应用/系统应用」即命中），不认混淆类名。
+- 搜索（命中字符标黄）、用户/系统/全部 筛选、排序（名称/大小/版本三态）。
+- 点=启动应用；长按=详情（复制包名 / 应用信息）。
+- 「卸载」多选批量卸载、「冻结」多选 `pm disable-user`（已冻结的则 `pm enable`）。
+
+### 3. 插件管理页（本地插件中心）
+- 扫描 `/sdcard/MT2/plugins`、`/sdcard/Android/data/bin.mt.plus/files/plugins`、`/sdcard/Download`、`/sdcard/MT2`。
+- 排序、搜索、点=安装、长按=复制路径。
+- 「全装」批量安装；「更新」只列可升级项（本地 versionCode > 已装）。
+- 「分类」全部/去广告/签名/汉化/工具/其他，列表按分类分组显示小标题。
+- 「导出」写 CSV 到 `/sdcard/MT2/plugins.csv`：`file,path,size,label,package,version,category,frozen`。
+- 「原版」：临时旁路注入 20 秒，让 MT 走真实服务器下插件。
+
+### 4. 日志
+- 所有模块日志同时写入 `/sdcard/MT2/mtvip.log`（时间戳 + pid），超过 512KB 改名 `mtvip.log.1`。
+- 插件页「日志」按钮：点=导出到 `/sdcard/Download/mtvip-<时间>.log`；长按=复制最近 20 行到剪贴板。
+
+### 5. 在线更新（手动、只提示）
+- 插件页「设置」→「检查更新」（平时不联网，点了才发一次请求）。
+- 读 conf 的 `updateRepo=owner/repo`，请求 GitHub `releases/latest`，比对 versionName。
+- 有新版：提示「发现新版本 vX」，按钮变「去下载」；点它只用 `ACTION_VIEW` 打开 release 页，**不自动下载安装**。
+
+## 配置（`/sdcard/MT2/mtvip.conf`，键值行）
+
+    injectList=off      # 不注入「已安装应用」页，用 MT 原生列表（门值在该页自动回原生）
+    injectPlugin=off    # 不注入插件页，用 MT 原生插件页
+    dex=off             # 关掉「Dex/APK 页门值回原生」（排障用，日常别关）
+    gate=stock          # 全部门回原生值（临时关 VIP）
+    updateRepo=owner/repo   # 检查更新用
+
+不建这个文件就是全默认（两个页面都注入、VIP 生效、更新检查需先配 updateRepo）。
+配置也可以在插件页「设置」面板里点开关改写。
+
+## 版本自适应
+
+- **门类**：`DexScan` 解析 `classes*.dex`（string_ids/type_ids/class_defs）拿到全部 32,621 个类名 → 反射筛「非 ASCII 短类名」→ 按方法签名指纹打分（native ≥ 8 且 Z ≥ 4 且 J ≥ 2 且 String ≥ 2）选中。
+- **页面**：按文本判定，不认类名。
+- **列表**：`APP_LIST_ACTIVE` 期间门返回原生值，换版本同样成立。
+
+## 验收（verify_all.sh，14 项）
+
+    [0] 模块注入 / xposed_init / 资源守卫
+    [1] 文件浏览器（文件夹/文件计数）
+    [2] 抽屉 + VIP（无「开通会员」+ 账号）
+    [3] 用户信息（进程未重启 / 永久会员 / 注册时间）
+    [4] 已安装应用（注入列表行数）
+    [5] 崩溃检查（无 MT FATAL）
+
+最近一次：`pass=14 fail=0  ALL GREEN`。
+
+## 回退
+
+    adb shell su -c 'sh /data/adb/modules/zygisk_lsposed/lspctl module disable com.yg.mtvip --user 0'
+    adb shell su -c reboot
