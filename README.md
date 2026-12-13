@@ -22,6 +22,7 @@
         features_test.sh           10 项功能抽查（日志导出/CSV 列/分类分组/列表三按钮/检查更新）
         fresh_machine_test.sh      pm clear 后从零走一遍（模拟新机器）
         diagnose.sh               一键诊断：设备/模块/MT 版本、门类日志、自证、崩溃计数、配置
+                                  （加 -r 会再重启 MT 抓一次并对比，区分偶发/稳定复现）
         archive/                   历史一次性探针脚本（dex/注入调试期产物，仅存档）
       docs/                        EVIDENCE.md（含版本时间线）/ SOLUTION.md / DEX-NOTES.md / 截图
       CHANGELOG.md                 版本线
