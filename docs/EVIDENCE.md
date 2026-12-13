@@ -3,6 +3,40 @@
 生成时间：2026-12-12 20:2x（本机时区 Asia/Shanghai）
 设备：红米 Note 9（root，Magisk + Zygisk Next 1.5.2 + LSPosed 2.2.1(7912) API102）
 
+## 0. 时间线（第 1 → 37 轮，版本 1.0.0 → 1.22.0）
+
+下面每行都对应一次实际验证；细节在后续各节，复现命令见 `scripts/`。
+
+| 版本 | 里程碑 | 验证方式 |
+| --- | --- | --- |
+| 1.0.0 | 门类 11 个 native 改写、资源守卫（修「用户信息」崩溃）、启动自愈、已安装应用页注入 | `verify_all.sh` 五项 → 后来扩到 14 项 |
+| 1.1.0 | 插件中心本地化（4 目录扫描）+ 「原版」20 秒联网旁路 | 断网 `ping` 失败下插件页仍可用 |
+| 1.2.0 | Dex 编辑器++ 在 VIP 下可用；页面级门值回原生；`DexScan` 版本自适应；`mtvip.conf` 四开关；`build.sh` 加 `set -e` | 日志 `dex classes scanned: 32621` / `VIP hooks installed: 11` |
+| 1.3.0 | 插件页「全装」批量安装 | 先拷 `/data/local/tmp` 再 `pm install`（直装 /sdcard 被 SELinux 拒） |
+| 1.4.0 | 列表页「卸载」多选 | 选择模式 + 逐个 `pm uninstall` |
+| 1.5.0 | 插件页「导出」CSV | 文件 `plugins.csv` 落地 991 B |
+| 1.6.0 | 插件页「设置」面板（4 开关页内切换） | 点一下写盘：`injectList=off` |
+| 1.7.0 | 「更新」过滤（本地 versionCode > 已装）+ 工具栏横滑 | 按钮文案 `可更新 ↔ 全部` |
+| 1.8.0 | 列表页排序（名称/大小/版本） | 状态行 `排序:名称 → 大小 → 版本` |
+| 1.9.0 | 搜索命中高亮 + 自动回顶 | 截图 `docs/search_hl.png`（MT 两字标黄） |
+| 1.10.0 | 插件页分类过滤（去广告/签名/汉化/工具/其他） | 状态行 `分类:全部 → 去广告` |
+| 1.11.0 | 列表页「冻结」（`pm disable-user` / `pm enable`） | `new state: disabled-user → enabled` |
+| 1.12.0 | 导出 CSV 增 `frozen` 列 | 表头 `file,path,size,label,package,version,category,frozen` |
+| 1.13.0 | 插件列表分类分组小标题 | 列表出现 `其他 (11)` |
+| 1.14.0 | 日志落盘 `/sdcard/MT2/mtvip.log`（512KB 轮转） | 文件 3625 B，含时间戳+pid |
+| 1.15.0 | 「日志」按钮（导出到 Download / 长按复制 20 行）+ 手动「检查更新」 | 导出 `mtvip-20261213-192231.log` 105 KB |
+| 1.16.0 | 更新检查结果写日志 | 对公开仓库实测按钮变「去下载」 |
+| 1.17.0 | 门类**多候选逐个试挂**（≥5 个方法即采纳） | `gate candidate … hooks=11` |
+| 1.18.0 | 指纹阈值**四层渐进放宽** | `gate scan level 0` |
+| 1.19.0 | 运行期自证（30 秒回报 Z/J/S 调用数） | `gate selfcheck: Z=22 J=2 S=3 total=27` |
+| 1.20.0 | 自证细化到方法级 | `detail: ᩵=13, ֡=9, ۜ=2 …` |
+| 1.21.0 | 建公开仓库并推源码；默认 `updateRepo=fyhbauyg/MTVipUnlock` | `GET /repos/.../contents` 返回 6 项 |
+| 1.22.0 | 插件页事件写同一日志（前缀 `plugin:`）；Release 缺失时人话提示 | `plugin: update check(...) -> 仓库还没有发布 Release（404），发版后再试` |
+
+合并验收（14 + 10 项）：`bash scripts/accept.sh` → `TOTAL: pass=24 fail=0 ALL GREEN`。
+现场诊断：`bash scripts/diagnose.sh` → 设备/模块/MT 版本、门类日志、自证、崩溃计数、配置。
+> 说明：第 1 节之后是按写入时间累积的原始记录，节号不代表先后顺序（11 节早于 9/10 节），以上面时间线为准。
+
 ## 1. 结论（设备侧目标已达成）
 
 | 指标 | 值 | 说明 |
