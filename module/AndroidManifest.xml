@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.yg.mtvip"
+<<<<<<< HEAD
     android:versionCode="310"
     android:versionName="1.21.0">
+=======
+    android:versionCode="300"
+    android:versionName="1.20.0">
+>>>>>>> origin/main
 
     <application
         android:hasCode="true"

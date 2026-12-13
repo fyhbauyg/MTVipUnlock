@@ -58,7 +58,10 @@ public final class PluginLocal {
         conf.put("injectPlugin", "on");
         conf.put("dex", "on");
         conf.put("gate", "vip");
+<<<<<<< HEAD
         conf.put("updateRepo", "fyhbauyg/MTVipUnlock");
+=======
+>>>>>>> origin/main
         try {
             java.io.File f = new java.io.File("/sdcard/MT2/mtvip.conf");
             if (f.exists()) {
