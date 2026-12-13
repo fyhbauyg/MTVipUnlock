@@ -73,25 +73,87 @@ public final class MTVipModule implements IXposedHookLoadPackage {
         }
     }
 
-    private static final String LOG_FILE = "/sdcard/MT2/mtvip.log";
+    /** 只在内存里留一圈日志，用户点「导出」时才落一次盘，平时不创建任何文件 */
+    public static final String ACTION_DUMP = "com.yg.mtvip.DUMP_LOG";
+    /** 日志页放这个标记文件 → MT 进程下次 onResume 时把内存日志 dump 出来（用户点一次才发生） */
+    public static final String PULL_MARK = "/sdcard/MTVip/.pull";
+    public static final String DUMP_FILE = "/sdcard/MTVip/dump.log";
+    private static final java.util.ArrayDeque<String> RING = new java.util.ArrayDeque<String>();
+    private static final int RING_MAX = 900;
     private static final long LOG_MAX = 512 * 1024L;
+
+    /** 只在用户点「导出」时把内存缓冲写到 /sdcard/MTVip/dump.log（每次覆盖） */
+    public static void dumpRing() {
+        try {
+            java.io.File f = new java.io.File(DUMP_FILE);
+            java.io.File dir = f.getParentFile();
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            java.io.FileWriter w = new java.io.FileWriter(f, false);
+            synchronized (RING) {
+                for (String l : RING) w.write(l + "\n");
+            }
+            w.close();
+            XposedBridge.log(TAG + ": dumped " + RING.size() + " lines -> " + DUMP_FILE);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": dump failed " + t);
+        }
+    }
+
+    /** 后台每 2 秒看一眼标记文件：日志页点了「拉取」就把内存日志 dump 出来（无需切回 MT） */
+    private static void startPullWatcher() {
+        try {
+            Thread t = new Thread(new Runnable() {
+                public void run() {
+                    while (true) {
+                        try {
+                            Thread.sleep(2000L);
+                            java.io.File mark = new java.io.File(PULL_MARK);
+                            if (mark.exists()) {
+                                mark.delete();
+                                dumpRing();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }, "yg-log-pull");
+            t.setDaemon(true);
+            t.start();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 在 MT 进程里注册「导出日志」广播，日志页发广播即可取到缓冲 */
+    private static void registerDumpReceiver() {
+        try {
+            final android.app.Application app = android.app.AndroidAppHelper.currentApplication();
+            if (app == null) return;
+            android.content.IntentFilter f = new android.content.IntentFilter(ACTION_DUMP);
+            app.registerReceiver(new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(android.content.Context c, android.content.Intent i) {
+                    dumpRing();
+                }
+            }, f);
+            log("dump receiver registered");
+        } catch (Throwable t) {
+            log("dump receiver failed: " + t);
+        }
+    }
 
     private static void log(String s) {
         XposedBridge.log(TAG + ": " + s);
-        // 同步落一份到 /sdcard/MT2/mtvip.log，方便用 MT 直接看现场（超过 512KB 自动截断重写）
+        // 平时不落盘：只留内存环形缓冲，用户点导出时才 dump 一次
         try {
-            java.io.File f = new java.io.File(LOG_FILE);
-            if (f.exists() && f.length() > LOG_MAX) {
-                java.io.File old = new java.io.File(LOG_FILE + ".1");
-                if (old.exists()) old.delete();
-                f.renameTo(old);
+            String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS").format(new java.util.Date())
+                    + " [" + android.os.Process.myPid() + "] " + s;
+            synchronized (RING) {
+                RING.addLast(line);
+                while (RING.size() > RING_MAX) RING.removeFirst();
             }
-            java.io.FileWriter w = new java.io.FileWriter(f, true);
-            w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS").format(new java.util.Date())
-                    + " [" + android.os.Process.myPid() + "] " + s + "\n");
-            w.close();
         } catch (Throwable ignored) {
         }
+
     }
 
     /** 门方法被真实调用的次数（按返回类型分开），用于判断 hook 是否真的生效 */
@@ -165,8 +227,14 @@ public final class MTVipModule implements IXposedHookLoadPackage {
 
     /** 配置文件 /sdcard/MT2/mtvip.conf：injectList=off / injectPlugin=off 可关掉对应页面的注入 */
     private static volatile long CONF_MTIME = -1L;
-    private static volatile boolean CONF_INJECT_LIST = true;
-    private static volatile boolean CONF_INJECT_PLUGIN = true;
+    /** 已安装应用页默认不注入（用 MT 原生列表）；需要时 conf 写 injectList=on */
+    /** 是否写 /sdcard/MTVip/mtvip.log（默认开；conf 写 filelog=off 可关） */
+    private static volatile boolean CONF_FILE_LOG = true;
+    /** 类信息/反编译页是否按 Dex 页处理（默认开；conf 写 ascii=off 可关，关掉后这些页面按会员处理） */
+    private static volatile boolean CONF_ASCII_DEX = true;
+    private static volatile boolean CONF_INJECT_LIST = false;
+    /** 插件页默认不注入：MT 的插件依赖服务器 VIP，自建本地页意义不大；需要时 conf 写 injectPlugin=on */
+    private static volatile boolean CONF_INJECT_PLUGIN = false;
     /** 实验开关：gate=stock 时所有门一律返回原生值（用于对照实验） */
     private static volatile boolean CONF_GATE_STOCK = false;
     /** dex=off 可关掉「Dex/APK 页回原生值」（默认开） */
@@ -206,6 +274,15 @@ public final class MTVipModule implements IXposedHookLoadPackage {
         if (ts.contains(".apk") || ts.contains("Dex") || ts.contains("classes.dex") || ts.contains("编辑")) {
             return true;
         }
+        // 类信息 / 反编译等页面标题就是类名（纯 ASCII，如 MediaDrmThrowable）→ 也算 Dex 系页面
+        if (ts.length() > 0) {
+            boolean ascii = true;
+            for (int i = 0; i < ts.length(); i++) {
+                char c = ts.charAt(i);
+                if (c > 0x7F) { ascii = false; break; }
+            }
+            if (CONF_ASCII_DEX && ascii && !ts.contains(" ")) return true;
+        }
         // 标题拿不到时退化为类名判断：Dex 编辑器 Activity（jadx: l.ActivityC6963 = l.ۜܶۜ）
         try {
             Class<?> at = Class.forName("android.app.ActivityThread");
@@ -237,15 +314,17 @@ public final class MTVipModule implements IXposedHookLoadPackage {
             long m = f.exists() ? f.lastModified() : 0L;
             if (m == CONF_MTIME) return;
             CONF_MTIME = m;
-            CONF_INJECT_LIST = true;
-            CONF_INJECT_PLUGIN = true;
+            CONF_INJECT_LIST = false;
+            CONF_INJECT_PLUGIN = false;
             if (m == 0L) return;
             java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
             String line;
             while ((line = r.readLine()) != null) {
                 line = line.trim();
                 if (line.startsWith("injectList=")) CONF_INJECT_LIST = !line.endsWith("off");
-                if (line.startsWith("injectPlugin=")) CONF_INJECT_PLUGIN = !line.endsWith("off");
+                if (line.startsWith("injectPlugin=")) CONF_INJECT_PLUGIN = !line.endsWith("off");   // 显式 on 才注入
+                if (line.startsWith("filelog=")) CONF_FILE_LOG = !line.endsWith("off");
+                if (line.startsWith("ascii=")) CONF_ASCII_DEX = !line.endsWith("off");
                 if (line.startsWith("gate=")) CONF_GATE_STOCK = line.endsWith("stock");
                 if (line.startsWith("dex=")) CONF_DEX_STOCK = !line.endsWith("off");
             }
@@ -455,7 +534,9 @@ public final class MTVipModule implements IXposedHookLoadPackage {
                             if (CONF_GATE_STOCK) return;      // 对照实验：全部门回原生值
                             if (CONF_DEX_STOCK && (DEX_ACTIVE || onApkOrDexPage())) return;   // Dex/APK 页：回原生值
                             if (GUARD.get()) return;
-                            if (APP_LIST_ACTIVE) return;      // 列表页：一律原生值（版本无关）
+                            if (APP_LIST_ACTIVE) return;
+                            // 插件页「原版」旁路期间：门值回原生，让 MT 的插件下载/校验走真实分支
+                            if (System.currentTimeMillis() < PluginLocal.BYPASS_UNTIL) return;      // 列表页：一律原生值（版本无关）
                             if (inLearnedCaller()) return;
                             if (!isMainThread()) return;
                             if (viaDataLayer()) return;
@@ -507,8 +588,11 @@ public final class MTVipModule implements IXposedHookLoadPackage {
             if (got > 0) { VERSION_MATCHED = VER_MATCH; log("gate class = " + vip.getName()); }
             if (got >= 5) break;
             }
-            log("VIP hooks installed: " + n);
+            log("VIP hooks installed: " + n + " [build 1.26]");
+            registerDumpReceiver();
+            startPullWatcher();
             scheduleSelfCheck();
+            // 日志入口改由独立页面 LogActivity 提供（LSPosed 模块页「启动」打开）
         } catch (Throwable t) {
             log("VIP class hook failed: " + t);
             return;
@@ -583,6 +667,16 @@ public final class MTVipModule implements IXposedHookLoadPackage {
                         } catch (Throwable ignored) {
                         }
                         log("act: " + cn);
+                        // 日志页点了「拉取日志」→ 这里把内存缓冲落一次盘（用户主动触发，非自动）
+                        try {
+                            java.io.File mark = new java.io.File(PULL_MARK);
+                            if (mark.exists()) {
+                                mark.delete();
+                                dumpRing();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        // 日志入口改为独立页面 LogActivity（LSPosed 模块页「启动」进入），这里不再注入
                         // 诊断用：错误弹窗 Activity（l.ۙᩳۢ）出现时把 intent 内容打出来，定位反编译门禁
                         if (ERRACT_CLASS.equals(cn)) {
                             try {
@@ -644,6 +738,10 @@ public final class MTVipModule implements IXposedHookLoadPackage {
                                         return;
                                     }
                                     if (!CONF_INJECT_LIST) return;
+                                    if (System.currentTimeMillis() < YgList.BYPASS_UNTIL) {
+                                        log("app list: bypass window -> native list");
+                                        return;
+                                    }
                                     a.setContentView(YgList.build(a));
                                     log("injected YG view into " + a.getClass().getName());
                                 } catch (Throwable t) {

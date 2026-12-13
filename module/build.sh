@@ -21,9 +21,13 @@ echo "== 1. aapt2 compile =="
 "$BT/aapt2.exe" compile --dir "$W_MOD\\res" -o "$W_MOD\\build\\res"
 
 echo "== 2. aapt2 link =="
+FLATS=""
+for f in "$MOD"/build/res/*.flat; do
+  [ -f "$f" ] && FLATS="$FLATS $(cygpath -w "$f")"
+done
 "$BT/aapt2.exe" link -o "$W_MOD\\build\\base.apk" -I "$W_PLAT" \
   --manifest "$W_MOD\\AndroidManifest.xml" --min-sdk-version 29 --target-sdk-version 36 \
-  --version-code 1 --version-name 1.0 "$W_MOD\\build\\res\\values_strings.arsc.flat"
+  --version-code 1 --version-name 1.0 $FLATS
 
 echo "== 3. javac =="
 cd "$MOD/java"

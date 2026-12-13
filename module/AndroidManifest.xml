@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.yg.mtvip"
-    android:versionCode="320"
-    android:versionName="1.22.0">
+    android:versionCode="440"
+    android:versionName="1.34.0">
+
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
 
     <application
         android:hasCode="true"
@@ -22,5 +25,20 @@
         <meta-data
             android:name="xposedsharedprefs"
             android:value="true" />
+        <!-- LSPosed 里显示「推荐应用」，用户一眼知道该勾哪些 -->
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposedscope" />
+
+        <!-- LSPosed 模块页右下角「启动」会打开这个页面（日志预览/复制/导出） -->
+        <activity
+            android:name=".LogActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

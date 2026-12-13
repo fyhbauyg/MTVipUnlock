@@ -240,7 +240,7 @@ public final class PluginLocal {
         online.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 BYPASS_ONCE = true;
-                BYPASS_UNTIL = System.currentTimeMillis() + 20000L;
+                BYPASS_UNTIL = System.currentTimeMillis() + 120000L;   // 下载/安装可能较慢，给 2 分钟
                 Toast.makeText(act, "切到 MT 原版插件页（联网 20 秒）", Toast.LENGTH_SHORT).show();
                 try { act.recreate(); } catch (Throwable ignored) { }
             }
@@ -794,13 +794,7 @@ public final class PluginLocal {
             de.robv.android.xposed.XposedBridge.log("MTVIP: " + s);
         } catch (Throwable ignored) {
         }
-        try {
-            java.io.FileWriter w = new java.io.FileWriter("/sdcard/MT2/mtvip.log", true);
-            w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS").format(new java.util.Date())
-                    + " [" + android.os.Process.myPid() + "] plugin: " + s + "\n");
-            w.close();
-        } catch (Throwable ignored) {
-        }
+        // 不再写 /sdcard/MT2/mtvip.log，只进 LSPosed 日志
     }
 
     private static String pick(String body, String a, String b) {

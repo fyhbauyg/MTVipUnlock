@@ -47,6 +47,9 @@ public final class YgList {
     private EditText search;
     private TextView status;
     private ListView list;
+    /** 到该时间戳之前不注入（点「原版」后 5 分钟，期间 MT 自己渲染列表） */
+    public static volatile long BYPASS_UNTIL = 0L;
+    private android.os.Handler ui;
     private int sortMode = 0; // 0=名称 1=大小 2=版本号
     private boolean selecting = false;
     private int selectAction = 0; // 0=卸载 1=冻结/解冻
@@ -149,6 +152,16 @@ public final class YgList {
         });
         actions.addView(sortBtn, new LinearLayout.LayoutParams(dp(76), ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        final Button origBtn = btn("原版", new View.OnClickListener() {
+            public void onClick(View v) {
+                BYPASS_UNTIL = System.currentTimeMillis() + 300000L;
+                toast("已切到原版列表（5 分钟内保持）");
+                try { act.recreate(); } catch (Throwable t) { toast("请退出再进来一次"); }
+            }
+        });
+        actions.addView(origBtn, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+
         final Button selBtn = btn("卸载", new View.OnClickListener() {
             public void onClick(final View v) {
                 if (!selecting) {
@@ -200,7 +213,7 @@ public final class YgList {
                 }, "yg-uninstall").start();
             }
         });
-        actions.addView(selBtn, new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 「卸载」已合并进详情弹窗（信息页），工具栏不再放
 
         final Button frzBtn = btn("冻结", new View.OnClickListener() {
             public void onClick(View v) {
@@ -242,7 +255,7 @@ public final class YgList {
                 }, "yg-freeze").start();
             }
         });
-        actions.addView(frzBtn, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 「冻结」已合并进详情弹窗（信息页），工具栏不再放
         status = new TextView(act);
         status.setTextColor(0xFFAAAAAA);
         status.setPadding(dp(12), 0, dp(12), dp(6));
@@ -279,7 +292,7 @@ public final class YgList {
             public void afterTextChanged(Editable s) {}
         });
 
-        final Handler ui = new Handler(Looper.getMainLooper());
+        ui = new Handler(Looper.getMainLooper());
         new Thread(new Runnable() {
             public void run() {
                 load();
@@ -304,6 +317,7 @@ public final class YgList {
         PackageManager pm = act.getPackageManager();
         List<PackageInfo> packs = pm.getInstalledPackages(0);
         List<Item> tmp = new ArrayList<Item>();
+        int seen = 0;
         for (PackageInfo pi : packs) {
             ApplicationInfo ai = pi.applicationInfo;
             if (ai == null) continue;
@@ -314,9 +328,14 @@ public final class YgList {
             it.code = pi.getLongVersionCode();
             it.system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
             try { it.size = new File(ai.sourceDir).length(); } catch (Throwable ignored) { it.size = 0; }
-            try { it.icon = ai.loadIcon(pm); } catch (Throwable ignored) { it.icon = null; }
+            it.icon = null;   // 图标放到第二遍再加载，先把列表显示出来
             it.sortKey = it.label.toLowerCase();
             tmp.add(it);
+            // 每 25 个刷一次界面，避免长时间白屏「正在枚举应用…」
+            synchronized (all) { all.clear(); all.addAll(tmp); }
+            if (++seen % 25 == 0 && ui != null) {
+                ui.post(new Runnable() { public void run() { apply(); } });
+            }
         }
         Collections.sort(tmp, new Comparator<Item>() {
             public int compare(Item a, Item b) { return a.sortKey.compareTo(b.sortKey); }
@@ -324,6 +343,18 @@ public final class YgList {
         synchronized (all) {
             all.clear();
             all.addAll(tmp);
+        }
+        // 第二遍：分批补图标（loadIcon 才是真正慢的那一步）
+        int k = 0;
+        for (Item it : tmp) {
+            try {
+                ApplicationInfo ai2 = pm.getApplicationInfo(it.pkg, 0);
+                it.icon = ai2.loadIcon(pm);
+            } catch (Throwable ignored) {
+            }
+            if (++k % 20 == 0 && ui != null) {
+                ui.post(new Runnable() { public void run() { adapter.notifyDataSetChanged(); } });
+            }
         }
     }
 
@@ -369,31 +400,121 @@ public final class YgList {
 
     private void detail(final Item it) {
         String size = it.size > 0 ? String.format("%.2f MB", it.size / 1048576.0) : "未知";
+        // A1：弹窗里每行可点 —— 包名/版本/大小/类型复制，APK 路径尝试跳文件浏览器
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+        String apkPath = "";
+        long uid = -1;
+        try {
+            ApplicationInfo ai = act.getPackageManager().getApplicationInfo(it.pkg, 0);
+            apkPath = ai.sourceDir == null ? "" : ai.sourceDir;
+            uid = ai.uid;
+        } catch (Throwable ignored) {
+        }
+        if (apkPath.length() > 0) {
+            rowLink(box, "APK 路径", apkPath);
+        }
+        rowLink(box, "数据目录", "/data/data/" + it.pkg);
+        rowLink(box, "外部数据", "/sdcard/Android/data/" + it.pkg);
+        rowCopy(box, "包名", it.pkg, false);
+        rowCopy(box, "版本", it.version + " (" + it.code + ")", false);
+        rowCopy(box, "大小", size, false);
+        rowCopy(box, "类型", it.system ? "系统应用" : "用户应用", false);
+        if (uid >= 0) rowCopy(box, "UID", String.valueOf(uid), false);
         new AlertDialog.Builder(act)
                 .setTitle(it.label)
-                .setMessage("包名： " + it.pkg + "\n版本： " + it.version + " (" + it.code + ")\n大小： " + size
-                        + "\n类型： " + (it.system ? "系统应用" : "用户应用"))
+                .setView(box)
                 .setPositiveButton("启动", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) {
                         Intent li = act.getPackageManager().getLaunchIntentForPackage(it.pkg);
                         if (li != null) act.startActivity(li);
                     }
                 })
-                .setNeutralButton("复制包名", new android.content.DialogInterface.OnClickListener() {
+                .setNeutralButton("卸载", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) {
-                        ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
-                        cm.setPrimaryClip(ClipData.newPlainText("pkg", it.pkg));
-                        toast("已复制 " + it.pkg);
+                        new Thread(new Runnable() {
+                            public void run() {
+                                String out = execRoot("pm uninstall " + it.pkg);
+                                final boolean okDone = out != null && (out.contains("Success") || out.contains("成功"));
+                                act.runOnUiThread(new Runnable() {
+                                    public void run() {
+                                        toast(okDone ? "已卸载 " + it.pkg : "卸载失败：看 /sdcard/MT2/mtvip.log");
+                                        if (okDone) load();
+                                    }
+                                });
+                            }
+                        }, "yg-uninstall-one").start();
                     }
                 })
-                .setNegativeButton("应用信息", new android.content.DialogInterface.OnClickListener() {
+
+                .setNegativeButton("冻结/解冻", new android.content.DialogInterface.OnClickListener() {
                     public void onClick(android.content.DialogInterface d, int w) {
-                        Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                        i.setData(Uri.parse("package:" + it.pkg));
-                        act.startActivity(i);
+                        new Thread(new Runnable() {
+                            public void run() {
+                                final boolean okDone = freezeToggle(it.pkg);
+                                act.runOnUiThread(new Runnable() {
+                                    public void run() {
+                                        toast(okDone ? "已切换冻结状态 " + it.pkg : "操作失败：看 /sdcard/MT2/mtvip.log");
+                                        if (okDone) load();
+                                    }
+                                });
+                            }
+                        }, "yg-freeze-one").start();
                     }
                 })
                 .show();
+    }
+
+    /** 一行路径：点一下用 MT 打开所在目录，打不开就复制路径 */
+    private void rowLink(LinearLayout parent, String label, final String path) {
+        TextView row = new TextView(act);
+        row.setTextSize(13);
+        row.setTextColor(0xFF8AB4F8);
+        row.setPadding(0, dp(8), 0, dp(8));
+        row.setText(label + "： " + path + "  ↗");
+        row.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (!jumpToFile(path)) {
+                    ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("path", path));
+                    toast("打不开目录，已复制路径");
+                }
+            }
+        });
+        parent.addView(row);
+    }
+
+    /** 一行「标签: 值」，点一下复制；isPath=true 时先试跳 MT 文件浏览器，失败再复制 */
+    private void rowCopy(LinearLayout parent, String label, final String value, final boolean isPath) {
+        TextView row = new TextView(act);
+        row.setTextSize(13);
+        row.setTextColor(0xFFDDDDDD);
+        row.setPadding(0, dp(8), 0, dp(8));
+        row.setText(label + "： " + value);
+        row.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (isPath && jumpToFile(value)) return;
+                ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("value", value));
+                toast("已复制 " + value);
+            }
+        });
+        parent.addView(row);
+    }
+
+    /** 用 MT 打开路径所在目录；打不开返回 false 让调用方退回复制 */
+    private boolean jumpToFile(String path) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(Uri.parse("file://" + path), "resource/folder");
+            i.setPackage("bin.mt.plus");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(i);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private void toast(String s) {
