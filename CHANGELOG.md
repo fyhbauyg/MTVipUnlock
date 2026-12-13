@@ -1,5 +1,25 @@
 # MT VIP Unlock 变更记录
 
+## 日志速查（版本 → 该去日志里看什么）
+
+日志文件：`/sdcard/MT2/mtvip.log`（插件页事件前缀 `plugin:`，模块事件无前缀）。
+
+| 版本 | 日志特征 | 含义 |
+| --- | --- | --- |
+| 1.2.0 | `dex classes scanned: N` → `gate class = …` → `VIP hooks installed: 11` | 版本自适应找门类并挂载 |
+| 1.5.0 | `plugin: log export` / 无（导出写文件） | CSV 导出 |
+| 1.6.0 | `conf: …` | 读取配置开关 |
+| 1.14.0 | 任意行带 `MM-dd HH:mm:ss.SSS [pid]` | 日志落盘（含 pid，能分清进程） |
+| 1.15.0 | `plugin: log export -> 已导出 → /sdcard/Download/mtvip-*.log` | 日志按钮导出 |
+| 1.16.0 | `plugin: update check(<repo>) -> …` | 检查更新结果 |
+| 1.17.0 | `gate candidate <类> hooks=N matched=…` | 多候选逐个试挂，N 为挂上的方法数 |
+| 1.18.0 | `gate scan level 0..3` | 在哪一层阈值找到候选（0 最严） |
+| 1.19.0 | `gate selfcheck: Z=.. J=.. S=.. total=..` | 30 秒后门方法被调用次数（total>0 才算真生效） |
+| 1.20.0 | `gate selfcheck detail: ᩵=.., ֡=.. …` | 方法级明细，看出哪几个是被业务真调用的 |
+| 1.21.0 | `update check(fyhbauyg/MTVipUnlock)` | 默认仓库 |
+| 1.22.0 | `plugin: update check(...) -> 仓库还没有发布 Release（404），发版后再试` | 无 Release 时的友好提示 |
+
+现场排查顺序：`gate scan level` → `hooks=` → `selfcheck total` → 若都正常但界面没生效，看 `gate … from <调用栈>` 那几行。
 ## 1.22.0（当前）
 
 - 插件页的事件（检查更新结果、日志导出）改为同时写入 /sdcard/MT2/mtvip.log，前缀 plugin:，不再只进 Xposed 日志——手机上直接就能看到更新检查的成败原因。
